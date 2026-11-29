@@ -2,39 +2,21 @@ package com.proyecto.servicios.service.onboarding;
 
 import com.proyecto.servicios.model.request.onboarding.CambioPasswordDTO;
 import com.proyecto.servicios.model.request.onboarding.LoginRequestDTO;
+import com.proyecto.servicios.model.response.gestopago.OtpResponseDTO;
 import com.proyecto.servicios.model.response.onboarding.LoginResponseDTO;
 import com.proyecto.servicios.model.response.onboarding.UsuarioResponseDTO;
 
-/**
- * Interfaz del servicio de autenticación y gestión de usuarios.
- * Maneja login, generación de JWT y cambio de contraseña.
- */
 public interface AuthService {
 
-    /**
-     * Autentica un usuario mediante correo y contraseña.
-     * Valida que el usuario exista, esté activo y las credenciales sean correctas.
-     * Genera un token JWT si la autenticación es exitosa.
-     *
-     * @throws RecursoNoEncontradoException si el usuario no existe
-     * @throws UsuarioInactivoException si el usuario está inactivo
-     * @throws CredencialesInvalidasException si la contraseña es incorrecta
-     */
     LoginResponseDTO login(LoginRequestDTO dto);
 
-    /**
-     * Obtiene la información de un usuario por su ID.
-     * @throws RecursoNoEncontradoException si el usuario no existe
-     */
+    OtpResponseDTO reenviarOtpLogin(String correoElectronico);
+
+    void logout(String correo);
+
     UsuarioResponseDTO obtenerUsuarioPorId(Long id);
 
-    /**
-     * Cambia la contraseña de un usuario a partir de los datos encapsulados en el DTO.
-     */
     void cambiarPassword(CambioPasswordDTO dto);
 
-    /**
-     * Cambia la contraseña de un usuario recibiendo id explícito (sobrecarga).
-     */
     void cambiarPassword(Long idUsuario, CambioPasswordDTO dto);
 }

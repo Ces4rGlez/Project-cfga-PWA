@@ -57,6 +57,9 @@ class GestoPagoControllerIntegrationTest {
     @Mock
     private GestoPagoIntegrationService integrationService;
 
+    @Mock
+    private com.proyecto.servicios.service.HistorialCompraService historialCompraService;
+
     @InjectMocks
     private GestoPagoController controller;
 

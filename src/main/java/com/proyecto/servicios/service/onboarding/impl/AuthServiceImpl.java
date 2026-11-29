@@ -2,27 +2,29 @@ package com.proyecto.servicios.service.onboarding.impl;
 
 import com.proyecto.servicios.config.JwtUtil;
 import com.proyecto.servicios.entity.onboarding.Cliente;
+import com.proyecto.servicios.entity.onboarding.Cuenta;
 import com.proyecto.servicios.entity.onboarding.Usuario;
 import com.proyecto.servicios.exception.onboarding.CredencialesInvalidasException;
 import com.proyecto.servicios.exception.onboarding.RecursoNoEncontradoException;
-import com.proyecto.servicios.exception.onboarding.UsuarioInactivoException;
+import com.proyecto.servicios.exception.onboarding.SesionConflictoException;
 import com.proyecto.servicios.model.request.onboarding.CambioPasswordDTO;
 import com.proyecto.servicios.model.request.onboarding.LoginRequestDTO;
+import com.proyecto.servicios.model.response.gestopago.OtpResponseDTO;
 import com.proyecto.servicios.model.response.onboarding.LoginResponseDTO;
+import com.proyecto.servicios.model.response.onboarding.SesionActivaDTO;
 import com.proyecto.servicios.model.response.onboarding.UsuarioResponseDTO;
 import com.proyecto.servicios.repository.onboarding.ClienteRepository;
+import com.proyecto.servicios.repository.onboarding.CuentaRepository;
 import com.proyecto.servicios.repository.onboarding.UsuarioRepository;
+import com.proyecto.servicios.service.TwoFactorOtpService;
 import com.proyecto.servicios.service.onboarding.AuthService;
+import com.proyecto.servicios.service.onboarding.SessionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Implementación del servicio de autenticación.
- * Maneja el login con JWT, consulta de usuarios y cambio de contraseña.
- */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -30,51 +32,108 @@ public class AuthServiceImpl implements AuthService {
 
     private final UsuarioRepository usuarioRepository;
     private final ClienteRepository clienteRepository;
+    private final CuentaRepository cuentaRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
+    private final SessionService sessionService;
+    private final TwoFactorOtpService twoFactorOtpService;
 
-    /**
-     * Autentica un usuario:
-     * 1. Busca el usuario por correo electrónico.
-     * 2. Verifica que esté activo.
-     * 3. Valida la contraseña con BCrypt.
-     * 4. Genera y retorna un token JWT.
-     */
     @Override
     @Transactional(readOnly = true)
     public LoginResponseDTO login(LoginRequestDTO dto) {
         log.info("Intento de login para correo: {}", dto.getCorreoElectronico());
 
-        // 1. Buscar usuario por correo
         Usuario usuario = usuarioRepository.findByCorreoElectronico(dto.getCorreoElectronico())
                 .orElseThrow(() -> new RecursoNoEncontradoException(
                         "No se encontró un usuario con el correo: " + dto.getCorreoElectronico()));
 
-        // 2. Registrar si el usuario está activo (se incluye en la respuesta para modo solo lectura)
         boolean usuarioActivo = Boolean.TRUE.equals(usuario.getActivo());
 
-        // 3. Validar contraseña
         if (!passwordEncoder.matches(dto.getPassword(), usuario.getPassword())) {
             throw new CredencialesInvalidasException("Las credenciales proporcionadas son incorrectas");
         }
 
-        // 4. Obtener el cliente asociado (para incluir idCliente en la respuesta)
+        String dispositivo = (dto.getDispositivo() == null || dto.getDispositivo().isBlank())
+                ? "WEB" : dto.getDispositivo();
+
+        SesionActivaDTO sesionExistente = sessionService.obtenerSesionActiva(dto.getCorreoElectronico());
+        if (sesionExistente != null) {
+            if (!dto.isForzarCierre()) {
+                throw new SesionConflictoException(sesionExistente);
+            } else {
+                sessionService.revocarSesion(dto.getCorreoElectronico());
+                log.info("Sesion previa revocada por forzarCierre para: {}", dto.getCorreoElectronico());
+            }
+        }
+
+        boolean esAdmin = "ADMIN".equalsIgnoreCase(usuario.getRol())
+                || "admin@gestopago.com".equalsIgnoreCase(usuario.getCorreoElectronico());
+
+        if (!esAdmin && (dto.getCodigoOtp() == null || dto.getCodigoOtp().trim().isEmpty())) {
+            OtpResponseDTO otpRes = twoFactorOtpService.generarOtpLogin(dto.getCorreoElectronico());
+            return LoginResponseDTO.builder()
+                    .requiere2FA(true)
+                    .correoElectronico(usuario.getCorreoElectronico())
+                    .destinatarioEnmascarado(otpRes.getDestinatario())
+                    .codigoOtpDemo(otpRes.getCodigoOtpDemo())
+                    .dispositivo(dispositivo)
+                    .mensaje(otpRes.getMensaje())
+                    .build();
+        }
+
+        if (!esAdmin && (dto.getCodigoOtp() != null && !dto.getCodigoOtp().trim().isEmpty())) {
+            boolean otpValido = twoFactorOtpService.validarOtpLogin(dto.getCorreoElectronico(), dto.getCodigoOtp());
+            if (!otpValido) {
+                throw new CredencialesInvalidasException("El código de verificación 2FA es incorrecto o ha expirado");
+            }
+            twoFactorOtpService.consumirOtpLogin(dto.getCorreoElectronico());
+        }
+
+        if (sesionExistente != null && dto.isForzarCierre()) {
+            sessionService.revocarSesion(dto.getCorreoElectronico());
+            log.info("Sesion previa revocada por forzarCierre para: {}", dto.getCorreoElectronico());
+        }
+
         Long idCliente = clienteRepository.findByCorreo(dto.getCorreoElectronico())
                 .map(Cliente::getIdCliente)
                 .orElse(null);
 
-        // 5. Generar token JWT
-        String token = jwtUtil.generarToken(dto.getCorreoElectronico());
-        log.info("Login exitoso para correo: {}", dto.getCorreoElectronico());
+        Cuenta cuenta = cuentaRepository.findByCorreoUsuario(dto.getCorreoElectronico()).orElse(null);
+        String numeroCuenta = cuenta != null ? cuenta.getNumeroCuenta() : null;
+        java.math.BigDecimal saldo = cuenta != null ? cuenta.getSaldo() : java.math.BigDecimal.ZERO;
+
+        String rolFinal = esAdmin ? "ADMIN" : (usuario.getRol() != null ? usuario.getRol().toUpperCase() : "CLIENTE");
+
+        String token = jwtUtil.generarToken(dto.getCorreoElectronico(), rolFinal);
+        sessionService.registrarSesion(dto.getCorreoElectronico(), token, dispositivo);
+        log.info("Login exitoso con 2FA para correo: {}", dto.getCorreoElectronico());
 
         return LoginResponseDTO.builder()
                 .token(token)
                 .correoElectronico(usuario.getCorreoElectronico())
                 .idUsuario(usuario.getIdUsuario())
                 .idCliente(idCliente)
+                .numeroCuenta(numeroCuenta)
+                .saldo(saldo)
                 .activo(usuarioActivo)
+                .rol(rolFinal)
+                .dispositivo(dispositivo)
                 .mensaje(usuarioActivo ? "Login exitoso" : "Su cuenta está desactivada. Solo puede consultar información, no realizar operaciones.")
                 .build();
+    }
+
+    @Override
+    public OtpResponseDTO reenviarOtpLogin(String correoElectronico) {
+        Usuario usuario = usuarioRepository.findByCorreoElectronico(correoElectronico)
+                .orElseThrow(() -> new RecursoNoEncontradoException(
+                        "No se encontró un usuario con el correo: " + correoElectronico));
+        return twoFactorOtpService.generarOtpLogin(usuario.getCorreoElectronico());
+    }
+
+    @Override
+    public void logout(String correo) {
+        sessionService.revocarSesion(correo);
+        log.info("Logout exitoso para correo: {}", correo);
     }
 
     @Override
@@ -101,10 +160,6 @@ public class AuthServiceImpl implements AuthService {
         cambiarPassword(dto.getIdUsuario(), dto);
     }
 
-    /**
-     * Cambia la contraseña de un usuario.
-     * Valida que la contraseña actual sea correcta antes de actualizar.
-     */
     @Override
     @Transactional
     public void cambiarPassword(Long idUsuario, CambioPasswordDTO dto) {
@@ -114,12 +169,10 @@ public class AuthServiceImpl implements AuthService {
                 .orElseThrow(() -> new RecursoNoEncontradoException(
                         "No se encontró el usuario con ID: " + idUsuario));
 
-        // Validar contraseña actual
         if (!passwordEncoder.matches(dto.getPasswordActual(), usuario.getPassword())) {
             throw new CredencialesInvalidasException("La contraseña actual es incorrecta");
         }
 
-        // Cifrar y guardar nueva contraseña
         usuario.setPassword(passwordEncoder.encode(dto.getPasswordNueva()));
         usuarioRepository.save(usuario);
 

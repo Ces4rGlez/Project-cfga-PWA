@@ -38,15 +38,24 @@ public class JwtUtil {
      * Genera un token JWT con el correo electrónico como subject.
      */
     public String generarToken(String correoElectronico) {
+        return generarToken(correoElectronico, "CLIENTE");
+    }
+
+    public String generarToken(String correoElectronico, String rol) {
         Date ahora = new Date();
         Date expiracion = new Date(ahora.getTime() + expirationMs);
 
         return Jwts.builder()
                 .setSubject(correoElectronico)
+                .claim("rol", rol)
                 .setIssuedAt(ahora)
                 .setExpiration(expiracion)
                 .signWith(key, SignatureAlgorithm.HS256)
                 .compact();
+    }
+
+    public String extraerRol(String token) {
+        return extraerClaim(token, claims -> claims.get("rol", String.class));
     }
 
     /**

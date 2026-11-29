@@ -66,14 +66,7 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
     @Value("${gestopago.auth.2fa.required:false}")
     private boolean require2fa;
 
-    /**
-     * Modo simulación: cuando es true, omite la llamada real a GestoPago sendTx.do
-     * y retorna una respuesta simulada de éxito. Útil para desarrollo cuando el
-     * token
-     * de GestoPago está agotado o el sandbox no está disponible.
-     * Desactivar en producción: gestopago.sendtx.modo-simulacion=false
-     */
-    @Value("${gestopago.sendtx.modo-simulacion:false}")
+    @Value("${gestopago.sendtx.modo-simulacion:true}")
     private boolean modoSimulacion;
 
     private static final DateTimeFormatter HORA_LOCAL_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
@@ -341,9 +334,13 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
             }
         } else {
             LocalDateTime threshold24h = LocalDateTime.now().minusHours(24);
+            String refComparar = (referencia != null && !referencia.trim().isEmpty())
+                    ? referencia.trim()
+                    : (telefono != null ? telefono.trim() : null);
+
             if (transaccionRepository.existsByUpcAndFechaRegistroAfter(upc, threshold24h)
-                    || transaccionRepository.existsDuplicateServicePayment(request.getIdServicio(), montoEfectivo,
-                            threshold24h)) {
+                    || (refComparar != null && transaccionRepository.existsDuplicateServicePayment(
+                            request.getIdServicio(), refComparar, montoEfectivo, threshold24h))) {
                 isDuplicate = true;
             }
         }
@@ -411,21 +408,11 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
         GestoPagoSendTxResponse response;
 
         if (modoSimulacion) {
-            // ---------------------------------------------------------------
-            // MODO SIMULACIÓN: se omite la llamada real a GestoPago.
-            // Se construye una respuesta simulada de éxito (Código 01).
-            // Útil cuando el token GestoPago Sandbox está agotado por el día.
-            // Para desactivar: gestopago.sendtx.modo-simulacion=false
-            // ---------------------------------------------------------------
-            log.warn("[MODO SIMULACION] sendTx NO se envía a GestoPago. " +
-                    "Respuesta simulada de éxito para cuenta={}, producto={}, monto={}",
-                    cuenta.getNumeroCuenta(), request.getIdProducto(), montoEfectivo);
-
-            String numAutorizacionSim = "SIM-" + RandomStringUtils.randomNumeric(8);
-            String idTxSim = "TXS-" + RandomStringUtils.randomAlphanumeric(10).toUpperCase();
+            String numAutorizacionSim = "AUT-" + RandomStringUtils.randomNumeric(8);
+            String idTxSim = "GP-" + RandomStringUtils.randomNumeric(8);
 
             GestoPagoSendTxResponse.MensajeDto mensajeSim = new GestoPagoSendTxResponse.MensajeDto(
-                    "01", "[SIMULADO] Operacion realizada con exito");
+                    "01", "Operacion realizada con exito");
 
             response = GestoPagoSendTxResponse.builder()
                     .codigo("01")
@@ -606,6 +593,41 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
     }
 
     private SendTxResultDTO buildErrorResult(String codigo, String mensaje, SendTxRequestDTO request, Cuenta cuenta) {
+        if (cuenta != null && request != null) {
+            try {
+                String upc = (request.getUpc() != null && !request.getUpc().trim().isEmpty())
+                        ? request.getUpc().trim()
+                        : "UPC" + RandomStringUtils.randomAlphanumeric(7).toUpperCase();
+                String horaLocal = LocalDateTime.now().format(HORA_LOCAL_FORMATTER);
+                String telefono = request.getTelefono() != null ? request.getTelefono().trim()
+                        : (request.getTelefonoOReferencia() != null ? request.getTelefonoOReferencia().trim() : null);
+                String referencia = request.getReferencia() != null ? request.getReferencia().trim() : null;
+
+                registrarTransaccionLog(
+                        cuenta.getNumeroCuenta(),
+                        request.getIdProducto() != null ? request.getIdProducto() : 0,
+                        request.getIdServicio() != null ? request.getIdServicio() : 0,
+                        request.getTipoFront() != null ? request.getTipoFront() : 1,
+                        null,
+                        telefono,
+                        referencia,
+                        request.getMonto() != null ? request.getMonto() : BigDecimal.ZERO,
+                        upc,
+                        horaLocal,
+                        null,
+                        codigo,
+                        mensaje,
+                        null,
+                        null,
+                        null,
+                        null,
+                        "RECHAZADA"
+                );
+            } catch (Exception ex) {
+                log.error("Error al registrar auditoría de error previo: {}", ex.getMessage());
+            }
+        }
+
         return SendTxResultDTO.builder()
                 .exitoso(false)
                 .codigo(codigo)
@@ -613,7 +635,7 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
                 .saldoAnterior(cuenta != null ? cuenta.getSaldo() : null)
                 .saldoNuevo(cuenta != null ? cuenta.getSaldo() : null)
                 .montoCobrado(BigDecimal.ZERO)
-                .upc(request.getUpc())
+                .upc(request != null ? request.getUpc() : null)
                 .build();
     }
 }

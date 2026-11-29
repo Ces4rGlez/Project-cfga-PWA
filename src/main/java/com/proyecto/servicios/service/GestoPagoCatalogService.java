@@ -39,11 +39,7 @@ public class GestoPagoCatalogService {
     private static final String REDIS_CATALOG_KEY = "gestopago:catalog";
     private static final long REDIS_TTL_HOURS = 24;
 
-    /**
-     * Fallback strategy: Redis -> PostgreSQL -> GestoPago API
-     */
     public CatalogResult getProductCatalog() {
-        // 1. Try Redis
         try {
             String cachedCatalog = redisTemplate.opsForValue().get(REDIS_CATALOG_KEY);
             if (cachedCatalog != null) {
@@ -57,7 +53,6 @@ public class GestoPagoCatalogService {
             log.warn("Fallo al obtener el catálogo de Redis. Fallback a PostgreSQL. Error: {}", e.getMessage());
         }
 
-        // 2. Try PostgreSQL
         List<ProductoEntity> dbCatalog = productoRepository.findAll();
         if (dbCatalog != null && !dbCatalog.isEmpty()) {
             log.info("Catálogo obtenido desde PostgreSQL. Actualizando Redis...");
@@ -66,7 +61,6 @@ public class GestoPagoCatalogService {
                     "Atención: Caché vacía/caída. Catálogo obtenido desde PostgreSQL y restaurado en Redis.");
         }
 
-        // 3. Fallback to GestoPago API (Usually on first run if DB is empty)
         log.warn("Catálogo vacío en PostgreSQL. Llamando a API GestoPago de emergencia...");
         try {
             List<ProductoEntity> apiCatalog = syncCatalogFromGestoPago();
@@ -78,10 +72,6 @@ public class GestoPagoCatalogService {
         }
     }
 
-    /**
-     * Tarea programada que corre a las 3:00 AM todos los días.
-     * Descarga el catálogo, actualiza la base de datos (upsert) y refresca Redis.
-     */
     @Scheduled(cron = "0 0 3 * * ?")
     @Transactional
     public void scheduledCatalogSync() {
@@ -100,14 +90,11 @@ public class GestoPagoCatalogService {
 
         List<ProductListResponse.ProductDto> dtos = response.getProductos().getProducto();
 
-        // Mapear DTOs a Entidades usando MapStruct (generado automáticamente en compilación)
         List<ProductoEntity> entities = productoMapper.toEntityList(dtos);
 
-        // Upsert a PostgreSQL (Guarda nuevos y actualiza existentes por ID)
         log.info("Guardando/Actualizando {} productos en PostgreSQL...", entities.size());
         List<ProductoEntity> savedEntities = productoRepository.saveAll(entities);
 
-        // Guardar en Redis
         saveToRedis(savedEntities);
 
         return savedEntities;

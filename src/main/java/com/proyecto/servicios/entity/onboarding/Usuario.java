@@ -29,11 +29,18 @@ public class Usuario {
     @Builder.Default
     private Boolean activo = true;
 
+    @Column(name = "rol", length = 20)
+    @Builder.Default
+    private String rol = "CLIENTE";
+
     @Column(name = "fecha_registro", updatable = false)
     private LocalDateTime fechaRegistro;
 
     @PrePersist
     protected void onCreate() {
         this.fechaRegistro = LocalDateTime.now();
+        if (this.rol == null) {
+            this.rol = "CLIENTE";
+        }
     }
 }

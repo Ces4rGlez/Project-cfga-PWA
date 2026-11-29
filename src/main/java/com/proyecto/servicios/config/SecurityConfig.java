@@ -1,6 +1,7 @@
 package com.proyecto.servicios.config;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -11,14 +12,13 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-/**
- * Configuración de Spring Security.
- * - Deshabilita CSRF (API REST stateless).
- * - Sesiones STATELESS (se usa JWT).
- * - Rutas públicas: login, registro de clientes, Swagger/OpenAPI.
- * - Todo lo demás requiere autenticación via JWT.
- */
+import java.util.ArrayList;
+import java.util.List;
+
 @Configuration
 @EnableWebSecurity
 @RequiredArgsConstructor
@@ -26,19 +26,43 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
+    @Value("${FRONTEND_URL:}")
+    private String frontendUrl;
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
+            .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .headers(headers -> headers
+                .frameOptions(frame -> frame.deny())
+                .contentTypeOptions(content -> {})
+                .xssProtection(xss -> {})
+                .httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31536000))
+                .contentSecurityPolicy(csp -> csp.policyDirectives(
+                    "default-src 'self'; " +
+                    "script-src 'self'; " +
+                    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+                    "font-src 'self' https://fonts.gstatic.com; " +
+                    "img-src 'self' data: https:; " +
+                    "connect-src 'self' http://localhost:8081 http://localhost:5173 ws: wss:; " +
+                    "frame-ancestors 'none'; " +
+                    "object-src 'none'; " +
+                    "base-uri 'self';"
+                ))
+                .permissionsPolicy(permissions -> permissions.policy(
+                    "camera=(), microphone=(), geolocation=(), payment=()"
+                ))
+            )
             .authorizeHttpRequests(auth -> auth
-                // Rutas públicas — registro, consulta y administración
-                .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/v1/clientes", "/api/v1/clientes/consulta").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/clientes").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/v1/clientes/consultar", "/api/v1/clientes/buscar", "/api/v1/clientes/busqueda").permitAll()
-                .requestMatchers(HttpMethod.PATCH, "/api/v1/clientes", "/api/v1/clientes/actualizacion").permitAll()
-                // Swagger / OpenAPI
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/login/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/v1/clientes").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/clientes").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/v1/clientes/consulta").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/v1/clientes/consultar", "/api/v1/clientes/buscar", "/api/v1/clientes/busqueda", "/api/v1/clientes/detalle").authenticated()
+                .requestMatchers(HttpMethod.PATCH, "/api/v1/clientes", "/api/v1/clientes/actualizacion").authenticated()
                 .requestMatchers(
                     "/swagger-ui/**",
                     "/swagger-ui.html",
@@ -46,17 +70,14 @@ public class SecurityConfig {
                     "/swagger-resources/**",
                     "/webjars/**"
                 ).permitAll()
-                // Actuator
-                .requestMatchers("/actuator/**").permitAll()
-                // Rutas legacy existentes (personas, etc.)
-                .requestMatchers("/personas/**", "/personasActualiza/**", "/personasElimina/**").permitAll()
-                // GestoPago: catálogo y monitoreo son públicos
-                .requestMatchers(HttpMethod.GET, "/api/gestopago/products", "/api/gestopago/sync", "/api/gestopago/echo", "/api/gestopago/validate").permitAll()
+                .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                .requestMatchers("/actuator/**").hasRole("ADMIN")
+                .requestMatchers("/personas/**", "/personasActualiza/**", "/personasElimina/**").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/gestopago/products", "/api/gestopago/sync", "/api/gestopago/echo", "/api/gestopago/validate", "/api/gestopago/servicios/*/logo").permitAll()
                 .requestMatchers("/gestopago/**").permitAll()
-                // GestoPago transaccional: requiere autenticación JWT obligatoria
+                .requestMatchers(HttpMethod.GET, "/api/gestopago/historial").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/gestopago/sendTx", "/api/gestopago/otp/solicitar",
-                        "/api/gestopago/recargas", "/api/gestopago/servicios").authenticated()
-                // Todo lo demás requiere autenticación
+                        "/api/gestopago/recargas", "/api/gestopago/servicios", "/api/gestopago/servicios/logos/sincronizar").authenticated()
                 .anyRequest().authenticated()
             )
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
@@ -64,9 +85,28 @@ public class SecurityConfig {
         return http.build();
     }
 
-    /**
-     * Bean de BCryptPasswordEncoder para cifrar y verificar contraseñas.
-     */
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration config = new CorsConfiguration();
+        List<String> origins = new ArrayList<>(List.of(
+                "http://localhost:3000",
+                "http://localhost:5173",
+                "http://localhost:4200",
+                "http://localhost:8080"
+        ));
+        if (frontendUrl != null && !frontendUrl.isBlank()) {
+            origins.add(frontendUrl.trim());
+        }
+        config.setAllowedOriginPatterns(List.of("http://localhost:*", "https://*.onrender.com", "https://*.vercel.app"));
+        config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        config.setAllowedHeaders(List.of("*"));
+        config.setAllowCredentials(true);
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", config);
+        return source;
+    }
+
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();

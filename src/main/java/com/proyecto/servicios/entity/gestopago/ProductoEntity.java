@@ -52,6 +52,13 @@ public class ProductoEntity {
     @Column(name = "legend", columnDefinition = "TEXT")
     private String legend;
 
+    @jakarta.persistence.Transient
+    private String logoUrl;
+
+    public String getLogoUrl() {
+        return this.idServicio != null ? "/api/gestopago/servicios/" + this.idServicio + "/logo" : null;
+    }
+
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 

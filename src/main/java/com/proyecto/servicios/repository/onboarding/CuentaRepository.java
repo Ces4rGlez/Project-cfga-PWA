@@ -16,13 +16,13 @@ public interface CuentaRepository extends JpaRepository<Cuenta, Long> {
     boolean existsByNumeroCuenta(String numeroCuenta);
     Optional<Cuenta> findByNumeroCuenta(String numeroCuenta);
 
-    /**
-     * Bloqueo pesimista para evitar condiciones de carrera (Race Conditions / Double Spending)
-     * ante solicitudes simultáneas sobre la misma cuenta bancaria.
-     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM Cuenta c WHERE c.numeroCuenta = :numeroCuenta")
     Optional<Cuenta> findByNumeroCuentaWithLock(@Param("numeroCuenta") String numeroCuenta);
 
     List<Cuenta> findByEstatus(String estatus);
+
+    @Query("SELECT c FROM Cuenta c WHERE c.cliente.usuario.correoElectronico = :correo")
+    Optional<Cuenta> findByCorreoUsuario(@Param("correo") String correo);
 }
+

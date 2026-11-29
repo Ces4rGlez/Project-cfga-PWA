@@ -3,16 +3,33 @@ package com.proyecto.servicios.controller;
 import com.proyecto.servicios.entity.gestopago.ProductoEntity;
 import com.proyecto.servicios.model.gestopago.EchoResponse;
 import com.proyecto.servicios.model.gestopago.ValidateMeResponse;
+import com.proyecto.servicios.model.request.gestopago.OtpRequestDTO;
+import com.proyecto.servicios.model.request.gestopago.PagoServicioRequestDTO;
+import com.proyecto.servicios.model.request.gestopago.RecargaRequestDTO;
+import com.proyecto.servicios.model.request.gestopago.SendTxRequestDTO;
 import com.proyecto.servicios.model.response.ApiResponse;
+import com.proyecto.servicios.model.response.gestopago.HistorialCompraDTO;
+import com.proyecto.servicios.model.response.gestopago.OtpResponseDTO;
+import com.proyecto.servicios.model.response.gestopago.SendTxResultDTO;
 import com.proyecto.servicios.service.GestoPagoCatalogService;
 import com.proyecto.servicios.service.GestoPagoIntegrationService;
+import com.proyecto.servicios.service.GestoPagoSendTxService;
+import com.proyecto.servicios.service.HistorialCompraService;
+import com.proyecto.servicios.service.ServicioLogoService;
+import com.proyecto.servicios.service.TwoFactorOtpService;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.*;
 
+import java.time.Duration;
 import java.util.List;
 
 @RestController
@@ -22,22 +39,20 @@ public class GestoPagoController {
 
     private final GestoPagoIntegrationService integrationService;
     private final GestoPagoCatalogService catalogService;
-    private final com.proyecto.servicios.service.GestoPagoSendTxService sendTxService;
-    private final com.proyecto.servicios.service.TwoFactorOtpService otpService;
+    private final GestoPagoSendTxService sendTxService;
+    private final TwoFactorOtpService otpService;
+    private final HistorialCompraService historialCompraService;
+    private final ServicioLogoService servicioLogoService;
 
-    @io.swagger.v3.oas.annotations.Operation(
-        summary = "Solicitar código OTP de Doble Factor (2FA)",
-        description = "Genera un código OTP temporal de 6 dígitos con vigencia de 5 minutos almacenado en Redis/Memoria " +
-                "y lo remite al correo electrónico/móvil registrado del usuario para autorizar la transacción sendTx."
-    )
-    @org.springframework.web.bind.annotation.PostMapping("/otp/solicitar")
-    public ResponseEntity<ApiResponse<com.proyecto.servicios.model.response.gestopago.OtpResponseDTO>> solicitarOtp(
-            @jakarta.validation.Valid @org.springframework.web.bind.annotation.RequestBody com.proyecto.servicios.model.request.gestopago.OtpRequestDTO otpRequest,
+    @Operation(summary = "Solicitar código OTP de Doble Factor (2FA)")
+    @PostMapping("/otp/solicitar")
+    public ResponseEntity<ApiResponse<OtpResponseDTO>> solicitarOtp(
+            @Valid @RequestBody OtpRequestDTO otpRequest,
             HttpServletRequest request) {
 
-        com.proyecto.servicios.model.response.gestopago.OtpResponseDTO result = otpService.generarOtp(otpRequest);
+        OtpResponseDTO result = otpService.generarOtp(otpRequest);
         int code = result.isExitoso() ? 1 : 0;
-        return ResponseEntity.ok(ApiResponse.<com.proyecto.servicios.model.response.gestopago.OtpResponseDTO>builder()
+        return ResponseEntity.ok(ApiResponse.<OtpResponseDTO>builder()
                 .code(code)
                 .message(result.getMensaje())
                 .path(request.getRequestURI())
@@ -87,22 +102,28 @@ public class GestoPagoController {
                 .build());
     }
 
-    @io.swagger.v3.oas.annotations.Operation(
-        summary = "Realizar recarga telefónica o compra de paquete de datos",
-        description = "Ejecuta una recarga telefónica en GestoPago/PuntoRed. Requiere número telefónico a 10 dígitos obligatorio, " +
-                "cuenta activa, saldo suficiente, PIN de autorización del usuario y OTP 2FA. " +
-                "Si se omite el monto, se tomará automáticamente el precio oficial del producto en el catálogo."
-    )
-    @org.springframework.web.bind.annotation.PostMapping("/recargas")
-    public ResponseEntity<ApiResponse<com.proyecto.servicios.model.response.gestopago.SendTxResultDTO>> recarga(
-            @jakarta.validation.Valid @org.springframework.web.bind.annotation.RequestBody com.proyecto.servicios.model.request.gestopago.RecargaRequestDTO recargaRequest,
+    @Operation(summary = "Consultar historial de transacciones exitosas del usuario autenticado")
+    @GetMapping("/historial")
+    public ResponseEntity<ApiResponse<List<HistorialCompraDTO>>> historial(HttpServletRequest request) {
+        String correo = (String) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        List<HistorialCompraDTO> historial = historialCompraService.obtenerHistorial(correo);
+        return ResponseEntity.ok(ApiResponse.<List<HistorialCompraDTO>>builder()
+                .code(1)
+                .message("Historial de compras exitosas")
+                .path(request.getRequestURI())
+                .data(historial)
+                .build());
+    }
+
+    @Operation(summary = "Realizar recarga telefónica o compra de paquete de datos")
+    @PostMapping("/recargas")
+    public ResponseEntity<ApiResponse<SendTxResultDTO>> recarga(
+            @Valid @RequestBody RecargaRequestDTO recargaRequest,
             HttpServletRequest request) {
 
-        com.proyecto.servicios.model.response.gestopago.SendTxResultDTO result =
-                sendTxService.procesarTransaccion(recargaRequest.toSendTxRequest());
-
+        SendTxResultDTO result = sendTxService.procesarTransaccion(recargaRequest.toSendTxRequest());
         int code = result.isExitoso() ? 1 : 0;
-        return ResponseEntity.ok(ApiResponse.<com.proyecto.servicios.model.response.gestopago.SendTxResultDTO>builder()
+        return ResponseEntity.ok(ApiResponse.<SendTxResultDTO>builder()
                 .code(code)
                 .codigo(result.getCodigo())
                 .message(result.getMensaje())
@@ -111,22 +132,15 @@ public class GestoPagoController {
                 .build());
     }
 
-    @io.swagger.v3.oas.annotations.Operation(
-        summary = "Realizar pago de recibo de servicio (Luz, Agua, Gas, Telefonía fija, etc.)",
-        description = "Ejecuta el pago de un servicio público o privado en GestoPago/PuntoRed. " +
-                "Requiere referencia alfanumérica del recibo obligatoria, monto a pagar obligatorio, " +
-                "cuenta activa, saldo suficiente, PIN de autorización del usuario y OTP 2FA."
-    )
-    @org.springframework.web.bind.annotation.PostMapping("/servicios")
-    public ResponseEntity<ApiResponse<com.proyecto.servicios.model.response.gestopago.SendTxResultDTO>> pagarServicio(
-            @jakarta.validation.Valid @org.springframework.web.bind.annotation.RequestBody com.proyecto.servicios.model.request.gestopago.PagoServicioRequestDTO servicioRequest,
+    @Operation(summary = "Realizar pago de recibo de servicio")
+    @PostMapping("/servicios")
+    public ResponseEntity<ApiResponse<SendTxResultDTO>> pagarServicio(
+            @Valid @RequestBody PagoServicioRequestDTO servicioRequest,
             HttpServletRequest request) {
 
-        com.proyecto.servicios.model.response.gestopago.SendTxResultDTO result =
-                sendTxService.procesarTransaccion(servicioRequest.toSendTxRequest());
-
+        SendTxResultDTO result = sendTxService.procesarTransaccion(servicioRequest.toSendTxRequest());
         int code = result.isExitoso() ? 1 : 0;
-        return ResponseEntity.ok(ApiResponse.<com.proyecto.servicios.model.response.gestopago.SendTxResultDTO>builder()
+        return ResponseEntity.ok(ApiResponse.<SendTxResultDTO>builder()
                 .code(code)
                 .codigo(result.getCodigo())
                 .message(result.getMensaje())
@@ -135,27 +149,45 @@ public class GestoPagoController {
                 .build());
     }
 
-    @io.swagger.v3.oas.annotations.Operation(
-        summary = "Realizar venta o pago de servicio (POST sendTx)",
-        description = "Endpoint unificado para venta de recargas o pago de servicios en GestoPago/PuntoRed. " +
-                "Aplica reglas de negocio: validación de cuenta activa, usuario activo, saldo suficiente en cuenta, " +
-                "validación de PIN de autorización, detección de tipoFront (recarga vs servicio), " +
-                "detección de transacciones duplicadas, firma AES-256 del payload y débito de saldo tras confirmación exitosa."
-    )
-    @org.springframework.web.bind.annotation.PostMapping("/sendTx")
-    public ResponseEntity<ApiResponse<com.proyecto.servicios.model.response.gestopago.SendTxResultDTO>> sendTx(
-            @jakarta.validation.Valid @org.springframework.web.bind.annotation.RequestBody com.proyecto.servicios.model.request.gestopago.SendTxRequestDTO sendTxRequest,
+    @Operation(summary = "Realizar venta o pago de servicio (POST sendTx)")
+    @PostMapping("/sendTx")
+    public ResponseEntity<ApiResponse<SendTxResultDTO>> sendTx(
+            @Valid @RequestBody SendTxRequestDTO sendTxRequest,
             HttpServletRequest request) {
 
-        com.proyecto.servicios.model.response.gestopago.SendTxResultDTO result = sendTxService.procesarTransaccion(sendTxRequest);
-
+        SendTxResultDTO result = sendTxService.procesarTransaccion(sendTxRequest);
         int code = result.isExitoso() ? 1 : 0;
-        return ResponseEntity.ok(ApiResponse.<com.proyecto.servicios.model.response.gestopago.SendTxResultDTO>builder()
+        return ResponseEntity.ok(ApiResponse.<SendTxResultDTO>builder()
                 .code(code)
                 .codigo(result.getCodigo())
                 .message(result.getMensaje())
                 .path(request.getRequestURI())
                 .data(result)
+                .build());
+    }
+
+    @Operation(summary = "Obtener el logo oficial del servicio por ID")
+    @GetMapping(value = "/servicios/{idServicio}/logo", produces = MediaType.IMAGE_PNG_VALUE)
+    public ResponseEntity<byte[]> getServiceLogo(@PathVariable("idServicio") Integer idServicio) {
+        byte[] logoBytes = servicioLogoService.obtenerLogoPorServicio(idServicio);
+        if (logoBytes == null || logoBytes.length == 0) {
+            return ResponseEntity.notFound().build();
+        }
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.IMAGE_PNG);
+        headers.setCacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePublic());
+        return new ResponseEntity<>(logoBytes, headers, HttpStatus.OK);
+    }
+
+    @Operation(summary = "Sincronizar y almacenar en base de datos todos los logos del catálogo")
+    @PostMapping("/servicios/logos/sincronizar")
+    public ResponseEntity<ApiResponse<String>> sincronizarLogos(HttpServletRequest request) {
+        servicioLogoService.sincronizarLogos();
+        return ResponseEntity.ok(ApiResponse.<String>builder()
+                .code(1)
+                .message("Sincronización de logos iniciada con éxito")
+                .path(request.getRequestURI())
+                .data("OK")
                 .build());
     }
 }

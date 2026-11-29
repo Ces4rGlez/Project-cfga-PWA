@@ -23,4 +23,10 @@ public interface TwoFactorOtpService {
      * Invalida el código OTP una vez utilizado con éxito (One-Time Password).
      */
     void consumirOtp(String numeroCuenta);
+
+    OtpResponseDTO generarOtpLogin(String correoElectronico);
+
+    boolean validarOtpLogin(String correoElectronico, String otp);
+
+    void consumirOtpLogin(String correoElectronico);
 }

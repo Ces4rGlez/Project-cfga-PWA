@@ -2,6 +2,7 @@ package com.proyecto.servicios.model.request.onboarding;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -15,4 +16,11 @@ public class LoginRequestDTO {
 
     @NotBlank(message = "La contraseña es obligatoria")
     private String password;
+
+    @Pattern(regexp = "WEB|MOBILE", message = "El dispositivo debe ser WEB o MOBILE")
+    private String dispositivo = "WEB";
+
+    private boolean forzarCierre = false;
+
+    private String codigoOtp;
 }
