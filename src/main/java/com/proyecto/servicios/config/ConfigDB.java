@@ -45,11 +45,12 @@ public class ConfigDB {
             config.setJdbcUrl(env.getProperty("spring.datasource.url"));
             config.setPassword(env.getProperty("spring.datasource.password"));
             config.setUsername(env.getProperty("spring.datasource.username"));
-            config.setMaximumPoolSize(10);
-            config.setMaxLifetime(18800);
-            config.setConnectionTimeout(5000);
-            config.setValidationTimeout(5000);
-            config.setMinimumIdle(2);
+            config.setMaximumPoolSize(5);
+            config.setMaxLifetime(600000);
+            config.setConnectionTimeout(30000);
+            config.setValidationTimeout(10000);
+            config.setMinimumIdle(1);
+            config.setInitializationFailTimeout(60000);
             config.setConnectionTestQuery("SELECT 1");
             config.setPoolName("sfDatasource");
 
