@@ -698,6 +698,42 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
                         null,
                         "RECHAZADA"
                 );
+
+                Cliente cli = cuenta.getCliente();
+                Usuario usr = cli != null ? cli.getUsuario() : null;
+                if (usr != null && usr.getCorreoElectronico() != null && !usr.getCorreoElectronico().isBlank()) {
+                    String nombreCli = ((cli.getNombre() != null ? cli.getNombre() : "")
+                            + (cli.getApellidoPaterno() != null ? " " + cli.getApellidoPaterno() : "")).trim();
+                    String tipoOp = (request.getTipoFront() != null && request.getTipoFront() == 2)
+                            ? "Pago de servicio"
+                            : "Recarga telefónica";
+                    ProductoEntity prodOpt = request.getIdProducto() != null
+                            ? productoRepository.findById(request.getIdProducto()).orElse(null)
+                            : null;
+                    String nombreProd = prodOpt != null ? prodOpt.getProducto() : tipoOp;
+                    String legendProd = prodOpt != null ? prodOpt.getLegend() : null;
+                    String montoStr = request.getMonto() != null ? request.getMonto().toPlainString() : "0.00";
+                    String fechaOp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MMM/yyyy HH:mm:ss"));
+
+                    emailService.enviarComprobanteTransaccion(
+                            usr.getCorreoElectronico(),
+                            false,
+                            nombreCli,
+                            tipoOp,
+                            nombreProd,
+                            montoStr,
+                            "0.00",
+                            upc,
+                            cuenta.getNumeroCuenta(),
+                            (referencia != null && !referencia.isBlank()) ? referencia : telefono,
+                            "N/A",
+                            upc,
+                            mensaje,
+                            legendProd,
+                            cuenta.getSaldo() != null ? cuenta.getSaldo().toPlainString() : "0.00",
+                            fechaOp
+                    );
+                }
             } catch (Exception ex) {
                 log.error("Error al registrar auditoría de error previo: {}", ex.getMessage());
             }
