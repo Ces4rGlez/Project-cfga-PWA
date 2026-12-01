@@ -4,6 +4,7 @@ import com.proyecto.servicios.model.request.onboarding.LoginRequestDTO;
 import com.proyecto.servicios.model.response.ApiResponse;
 import com.proyecto.servicios.model.response.gestopago.OtpResponseDTO;
 import com.proyecto.servicios.model.response.onboarding.LoginResponseDTO;
+import com.proyecto.servicios.service.TwoFactorOtpService;
 import com.proyecto.servicios.service.onboarding.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -22,6 +23,7 @@ import java.util.Map;
 public class AuthController {
 
     private final AuthService authService;
+    private final TwoFactorOtpService twoFactorOtpService;
 
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<LoginResponseDTO>> login(
@@ -101,6 +103,48 @@ public class AuthController {
                 .build();
 
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/login/2fa-totp-setup")
+    public ResponseEntity<ApiResponse<Map<String, String>>> setupTotpPost(
+            @RequestBody Map<String, String> body,
+            HttpServletRequest request) {
+        String correo = body != null ? body.get("correoElectronico") : null;
+        return responderTotpSetup(correo, request);
+    }
+
+    @GetMapping("/login/2fa-totp-setup")
+    public ResponseEntity<ApiResponse<Map<String, String>>> setupTotpGet(
+            @RequestParam(value = "correo", required = false) String correo,
+            HttpServletRequest request) {
+        return responderTotpSetup(correo, request);
+    }
+
+    private ResponseEntity<ApiResponse<Map<String, String>>> responderTotpSetup(String correo, HttpServletRequest request) {
+        if (correo == null || correo.trim().isEmpty()) {
+            return ResponseEntity.badRequest().body(ApiResponse.<Map<String, String>>builder()
+                    .code(0)
+                    .message("Correo electronico requerido")
+                    .path(request.getRequestURI())
+                    .build());
+        }
+        String secret = twoFactorOtpService.obtenerSecretTotp(correo);
+        String otpauthUri = twoFactorOtpService.generarUriTotp(correo);
+        String qrCodeUrl = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data="
+                + java.net.URLEncoder.encode(otpauthUri, java.nio.charset.StandardCharsets.UTF_8);
+
+        Map<String, String> data = Map.of(
+                "secret", secret,
+                "otpauthUri", otpauthUri,
+                "qrCodeUrl", qrCodeUrl
+        );
+
+        return ResponseEntity.ok(ApiResponse.<Map<String, String>>builder()
+                .code(1)
+                .message("Parametros de Google Authenticator generados")
+                .path(request.getRequestURI())
+                .data(data)
+                .build());
     }
 
     @PostMapping("/logout")

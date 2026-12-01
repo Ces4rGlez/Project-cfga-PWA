@@ -56,9 +56,9 @@ public class SecurityConfig {
                 ))
             )
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/login/**").permitAll()
+                .requestMatchers("/api/v1/auth/login", "/api/v1/auth/login/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").authenticated()
-                .requestMatchers(HttpMethod.POST, "/api/v1/clientes").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/clientes", "/api/v1/clientes/verificar-correo/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/clientes").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/v1/clientes/consulta").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/v1/clientes/consultar", "/api/v1/clientes/buscar", "/api/v1/clientes/busqueda", "/api/v1/clientes/detalle").authenticated()

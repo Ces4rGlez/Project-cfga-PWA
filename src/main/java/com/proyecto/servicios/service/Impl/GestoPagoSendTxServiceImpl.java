@@ -59,6 +59,7 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
     private final PasswordEncoder passwordEncoder;
     private final ObjectMapper objectMapper;
     private final com.proyecto.servicios.service.TwoFactorOtpService twoFactorOtpService;
+    private final com.proyecto.servicios.service.EmailService emailService;
 
     @Value("${gestopago.auth.unidad:083}")
     private String defaultUnidad;
@@ -446,6 +447,19 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
                         isTimeout ? "TIMEOUT" : "ERROR_COMM", errMsg,
                         null, null, null, null, estatusAudit);
 
+                emailService.enviarComprobanteTransaccion(
+                        usuario.getCorreoElectronico(),
+                        false,
+                        producto.getProducto(),
+                        montoEfectivo.toPlainString(),
+                        cuenta.getNumeroCuenta(),
+                        (referencia != null && !referencia.isBlank()) ? referencia : telefono,
+                        "N/A",
+                        upc,
+                        errMsg,
+                        cuenta.getSaldo().toPlainString()
+                );
+
                 return SendTxResultDTO.builder()
                         .exitoso(false)
                         .codigo(errCode)
@@ -492,6 +506,19 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
                     codigoRespuesta, textoRespuesta,
                     numAutorizacion, idTx, pin, legend, "EXITOSA");
 
+            emailService.enviarComprobanteTransaccion(
+                    usuario.getCorreoElectronico(),
+                    true,
+                    producto.getProducto(),
+                    montoEfectivo.toPlainString(),
+                    cuenta.getNumeroCuenta(),
+                    (referencia != null && !referencia.isBlank()) ? referencia : telefono,
+                    numAutorizacion,
+                    idTx != null ? idTx : upc,
+                    textoRespuesta,
+                    saldoNuevo.toPlainString()
+            );
+
             return SendTxResultDTO.builder()
                     .exitoso(true)
                     .codigo("01")
@@ -537,6 +564,19 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
                     upc, horaLocal, jsonPayload,
                     codigoRespuesta, textoRespuesta,
                     numAutorizacion, idTx, pin, legend, estatusAudit);
+
+            emailService.enviarComprobanteTransaccion(
+                    usuario.getCorreoElectronico(),
+                    false,
+                    producto.getProducto(),
+                    montoEfectivo.toPlainString(),
+                    cuenta.getNumeroCuenta(),
+                    (referencia != null && !referencia.isBlank()) ? referencia : telefono,
+                    numAutorizacion,
+                    idTx != null ? idTx : upc,
+                    textoRespuesta,
+                    saldoAnterior.toPlainString()
+            );
 
             return SendTxResultDTO.builder()
                     .exitoso(false)

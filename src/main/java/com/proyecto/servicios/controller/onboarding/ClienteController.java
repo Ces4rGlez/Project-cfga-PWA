@@ -3,7 +3,10 @@ package com.proyecto.servicios.controller.onboarding;
 import com.proyecto.servicios.exception.onboarding.CuentaDesactivadaException;
 import com.proyecto.servicios.model.request.onboarding.*;
 import com.proyecto.servicios.model.response.ApiResponse;
+import com.proyecto.servicios.model.response.gestopago.OtpResponseDTO;
 import com.proyecto.servicios.model.response.onboarding.ClienteResponseDTO;
+import com.proyecto.servicios.repository.onboarding.UsuarioRepository;
+import com.proyecto.servicios.service.TwoFactorOtpService;
 import com.proyecto.servicios.service.onboarding.ClienteService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -31,6 +34,8 @@ import org.springframework.web.bind.annotation.*;
 public class ClienteController {
 
     private final ClienteService clienteService;
+    private final TwoFactorOtpService twoFactorOtpService;
+    private final UsuarioRepository usuarioRepository;
 
     // ==========================================
     // 1. POST /clientes — Registro de nuevo cliente
@@ -55,6 +60,57 @@ public class ClienteController {
                 .build();
 
         return new ResponseEntity<>(response, HttpStatus.CREATED);
+    }
+
+    @PostMapping("/verificar-correo/enviar")
+    public ResponseEntity<ApiResponse<OtpResponseDTO>> enviarCodigoVerificacionCorreo(
+            @RequestBody java.util.Map<String, String> body,
+            HttpServletRequest request) {
+        String correo = body != null ? body.get("correoElectronico") : null;
+        if (correo == null || correo.trim().isEmpty()) {
+            return ResponseEntity.badRequest().body(ApiResponse.<OtpResponseDTO>builder()
+                    .code(0)
+                    .message("El correo electrónico es requerido")
+                    .path(request.getRequestURI())
+                    .build());
+        }
+        if (usuarioRepository.findByCorreoElectronico(correo.trim()).isPresent()) {
+            return ResponseEntity.badRequest().body(ApiResponse.<OtpResponseDTO>builder()
+                    .code(0)
+                    .message("Este correo electrónico ya se encuentra registrado")
+                    .path(request.getRequestURI())
+                    .build());
+        }
+        OtpResponseDTO otpRes = twoFactorOtpService.generarOtpRegistro(correo);
+        return ResponseEntity.ok(ApiResponse.<OtpResponseDTO>builder()
+                .code(1)
+                .message(otpRes.getMensaje())
+                .path(request.getRequestURI())
+                .data(otpRes)
+                .build());
+    }
+
+    @PostMapping("/verificar-correo/validar")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> validarCodigoVerificacionCorreo(
+            @RequestBody java.util.Map<String, String> body,
+            HttpServletRequest request) {
+        String correo = body != null ? body.get("correoElectronico") : null;
+        String codigo = body != null ? body.get("codigo") : null;
+        boolean valido = twoFactorOtpService.validarOtpRegistro(correo, codigo);
+        if (!valido) {
+            return ResponseEntity.badRequest().body(ApiResponse.<java.util.Map<String, Object>>builder()
+                    .code(0)
+                    .message("El código de verificación es incorrecto o ha expirado")
+                    .path(request.getRequestURI())
+                    .data(java.util.Map.of("verificado", false))
+                    .build());
+        }
+        return ResponseEntity.ok(ApiResponse.<java.util.Map<String, Object>>builder()
+                .code(1)
+                .message("Correo electrónico verificado correctamente")
+                .path(request.getRequestURI())
+                .data(java.util.Map.of("verificado", true))
+                .build());
     }
 
     // ==========================================

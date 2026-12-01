@@ -321,10 +321,127 @@ public class TwoFactorOtpServiceImpl implements TwoFactorOtpService {
                 .build();
     }
 
+    private static final String BASE32_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    private static final String TOTP_SERVER_SALT = "GestoPagoTOTPSecret2026SecureSaltKey";
+
+    @Override
+    public String obtenerSecretTotp(String correoElectronico) {
+        if (correoElectronico == null || correoElectronico.trim().isEmpty()) {
+            return "";
+        }
+        try {
+            javax.crypto.Mac hmacSha256 = javax.crypto.Mac.getInstance("HmacSHA256");
+            javax.crypto.spec.SecretKeySpec keySpec = new javax.crypto.spec.SecretKeySpec(
+                    TOTP_SERVER_SALT.getBytes(java.nio.charset.StandardCharsets.UTF_8), "HmacSHA256");
+            hmacSha256.init(keySpec);
+            byte[] hash = hmacSha256.doFinal(correoElectronico.trim().toLowerCase().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return encodeBase32(hash, 20);
+        } catch (Exception e) {
+            log.error("Error derivando secret TOTP: {}", e.getMessage());
+            return "";
+        }
+    }
+
+    private String encodeBase32(byte[] data, int length) {
+        StringBuilder result = new StringBuilder();
+        int buffer = 0;
+        int bitsLeft = 0;
+        int limit = Math.min(data.length, length);
+        for (int i = 0; i < limit; i++) {
+            buffer = (buffer << 8) | (data[i] & 0xFF);
+            bitsLeft += 8;
+            while (bitsLeft >= 5) {
+                bitsLeft -= 5;
+                int index = (buffer >> bitsLeft) & 0x1F;
+                result.append(BASE32_CHARS.charAt(index));
+            }
+        }
+        if (bitsLeft > 0) {
+            int index = (buffer << (5 - bitsLeft)) & 0x1F;
+            result.append(BASE32_CHARS.charAt(index));
+        }
+        return result.toString();
+    }
+
+    private byte[] decodeBase32(String base32) {
+        String clean = base32.toUpperCase().replaceAll("[^A-Z2-7]", "");
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        int buffer = 0;
+        int bitsLeft = 0;
+        for (char c : clean.toCharArray()) {
+            int val = BASE32_CHARS.indexOf(c);
+            if (val < 0) continue;
+            buffer = (buffer << 5) | val;
+            bitsLeft += 5;
+            if (bitsLeft >= 8) {
+                bitsLeft -= 8;
+                out.write((buffer >> bitsLeft) & 0xFF);
+            }
+        }
+        return out.toByteArray();
+    }
+
+    private String generateTotpForStep(byte[] key, long timeStep) {
+        try {
+            byte[] data = new byte[8];
+            long value = timeStep;
+            for (int i = 7; i >= 0; i--) {
+                data[i] = (byte) (value & 0xFF);
+                value >>= 8;
+            }
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA1");
+            mac.init(new javax.crypto.spec.SecretKeySpec(key, "HmacSHA1"));
+            byte[] hash = mac.doFinal(data);
+
+            int offset = hash[hash.length - 1] & 0x0F;
+            int binary = ((hash[offset] & 0x7F) << 24)
+                    | ((hash[offset + 1] & 0xFF) << 16)
+                    | ((hash[offset + 2] & 0xFF) << 8)
+                    | (hash[offset + 3] & 0xFF);
+
+            int otp = binary % 1_000_000;
+            return String.format("%06d", otp);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    @Override
+    public boolean validarTotp(String correoElectronico, String codigo) {
+        if (correoElectronico == null || codigo == null || codigo.trim().length() != 6) {
+            return false;
+        }
+        String secret = obtenerSecretTotp(correoElectronico);
+        if (secret == null || secret.isEmpty()) {
+            return false;
+        }
+        byte[] key = decodeBase32(secret);
+        long currentStep = Instant.now().getEpochSecond() / 30;
+        for (long step = currentStep - 1; step <= currentStep + 1; step++) {
+            String totp = generateTotpForStep(key, step);
+            if (totp.equals(codigo.trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public String generarUriTotp(String correoElectronico) {
+        String secret = obtenerSecretTotp(correoElectronico);
+        return "otpauth://totp/GestoPago:" + correoElectronico.trim()
+                + "?secret=" + secret
+                + "&issuer=GestoPago&algorithm=SHA1&digits=6&period=30";
+    }
+
     @Override
     public boolean validarOtpLogin(String correoElectronico, String otp) {
         if (correoElectronico == null || otp == null || otp.trim().isEmpty()) {
             return false;
+        }
+
+        if (validarTotp(correoElectronico, otp)) {
+            return true;
         }
 
         String redisKey = "gestopago:2fa:otp:login:" + correoElectronico.trim().toLowerCase();
@@ -356,6 +473,64 @@ public class TwoFactorOtpServiceImpl implements TwoFactorOtpService {
         }
         memoryFallback.remove(redisKey);
         log.info("Codigo OTP login consumido e invalidado para {}", correoElectronico);
+    }
+
+    @Override
+    public OtpResponseDTO generarOtpRegistro(String correoElectronico) {
+        if (correoElectronico == null || correoElectronico.trim().isEmpty()) {
+            return OtpResponseDTO.builder().exitoso(false).mensaje("Correo inválido").build();
+        }
+        String correo = correoElectronico.trim();
+        int number = secureRandom.nextInt(1_000_000);
+        String otp = String.format("%06d", number);
+        String redisKey = "gestopago:registro:otp:" + correo.toLowerCase();
+        long expirationMinutes = 10;
+
+        try {
+            redisTemplate.opsForValue().set(redisKey, otp, expirationMinutes, TimeUnit.MINUTES);
+        } catch (Exception e) {
+            log.warn("Fallo al guardar OTP registro en Redis: {}", e.getMessage());
+            memoryFallback.put(redisKey,
+                    new OtpMemoryEntry(otp, Instant.now().plusSeconds(expirationMinutes * 60)));
+        }
+
+        String correoEnmascarado = enmascararCorreo(correo);
+        emailService.enviarCodigoVerificacionRegistro(correo, otp, (int) expirationMinutes);
+
+        return OtpResponseDTO.builder()
+                .exitoso(true)
+                .mensaje("Código de verificación enviado a " + correoEnmascarado + ". Válido por " + expirationMinutes + " minutos.")
+                .destinatario(correoEnmascarado)
+                .vigenciaSegundos(expirationMinutes * 60)
+                .codigoOtpDemo(otp)
+                .build();
+    }
+
+    @Override
+    public boolean validarOtpRegistro(String correoElectronico, String codigo) {
+        if (correoElectronico == null || codigo == null || codigo.trim().isEmpty()) {
+            return false;
+        }
+        String redisKey = "gestopago:registro:otp:" + correoElectronico.trim().toLowerCase();
+        boolean valido = false;
+        try {
+            String savedOtp = redisTemplate.opsForValue().get(redisKey);
+            if (savedOtp != null && savedOtp.trim().equals(codigo.trim())) {
+                valido = true;
+                redisTemplate.delete(redisKey);
+            }
+        } catch (Exception e) {
+            log.warn("Error consultando Redis para validar OTP registro: {}", e.getMessage());
+        }
+
+        if (!valido) {
+            OtpMemoryEntry entry = memoryFallback.get(redisKey);
+            if (entry != null && !entry.isExpired() && entry.code.equals(codigo.trim())) {
+                valido = true;
+                memoryFallback.remove(redisKey);
+            }
+        }
+        return valido;
     }
 
     private String enmascararCorreo(String correo) {

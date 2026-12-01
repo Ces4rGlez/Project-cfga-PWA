@@ -72,6 +72,67 @@ public class EmailServiceImpl implements EmailService {
         return enviarViaBrevoApi(destinatario, "Inicio de Sesión: Código de Seguridad 2FA - GestoPago", html, codigoOtp, "login");
     }
 
+    @Override
+    public boolean enviarCodigoVerificacionRegistro(String destinatario, String codigoOtp, int vigenciaMinutos) {
+        String html = "<div style='font-family: Arial, sans-serif; max-width: 500px; margin: auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;'>"
+                + "<div style='text-align: center; margin-bottom: 20px;'>"
+                + "<h2 style='color: #0284c7; margin: 0; font-size: 22px;'>GestoPago Digital</h2>"
+                + "<span style='font-size: 11px; font-weight: bold; color: #0284c7; background-color: #e0f2fe; padding: 3px 8px; border-radius: 12px; text-transform: uppercase;'>Verificación de Correo</span>"
+                + "</div>"
+                + "<p style='color: #334155; font-size: 14px; line-height: 1.5;'>¡Gracias por registrarte en <strong>GestoPago Digital</strong>! Para confirmar que tu correo electrónico es correcto y continuar con la apertura de tu cuenta, ingresa el siguiente código:</p>"
+                + "<div style='background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%); border: 2px dashed #0284c7; border-radius: 10px; padding: 18px; text-align: center; margin: 22px 0;'>"
+                + "<span style='font-size: 34px; font-weight: 800; letter-spacing: 8px; color: #0369a1; font-family: monospace;'>" + codigoOtp + "</span>"
+                + "</div>"
+                + "<p style='color: #64748b; font-size: 12px; margin-bottom: 6px;'>• Válido por <strong>" + vigenciaMinutos + " minutos</strong>.</p>"
+                + "<p style='color: #64748b; font-size: 12px; margin-top: 0;'>• Si no solicitaste este registro, puedes ignorar este mensaje.</p>"
+                + "<hr style='border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0;' />"
+                + "<p style='color: #94a3b8; font-size: 11px; text-align: center; margin: 0;'>Ecosistema de Comercio Digital GestoPago &copy; 2026</p>"
+                + "</div>";
+
+        return enviarViaBrevoApi(destinatario, "Verifica tu correo electrónico - GestoPago Digital", html, codigoOtp, "registro");
+    }
+
+    @Override
+    public boolean enviarComprobanteTransaccion(String destinatario, boolean exitosa, String nombreProducto,
+                                                String monto, String numeroCuenta, String referencia,
+                                                String numAutorizacion, String folioTx, String mensaje, String saldoNuevo) {
+        if (destinatario == null || destinatario.trim().isEmpty()) {
+            return false;
+        }
+        String estadoTexto = exitosa ? "EXITOSA" : "FALLIDA / RECHAZADA";
+        String colorEstado = exitosa ? "#16a34a" : "#dc2626";
+        String bgEstado = exitosa ? "#dcfce7" : "#fee2e2";
+        String titulo = exitosa ? "Comprobante de Operación Exitosa" : "Aviso de Operación No Procesada";
+
+        String html = "<div style='font-family: Arial, sans-serif; max-width: 520px; margin: auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;'>"
+                + "<div style='text-align: center; margin-bottom: 18px;'>"
+                + "<h2 style='color: #0284c7; margin: 0; font-size: 22px;'>GestoPago Digital</h2>"
+                + "<p style='color: #64748b; font-size: 12px; margin: 4px 0 10px 0;'>Comprobante Electrónico de Transacción</p>"
+                + "<span style='font-size: 11px; font-weight: bold; color: " + colorEstado + "; background-color: " + bgEstado + "; padding: 4px 10px; border-radius: 12px; text-transform: uppercase;'>" + estadoTexto + "</span>"
+                + "</div>"
+                + "<div style='background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin-bottom: 16px;'>"
+                + "<table style='width: 100%; border-collapse: collapse; font-size: 13px; color: #334155;'>"
+                + "<tr><td style='padding: 6px 0; color: #64748b;'>Producto / Servicio:</td><td style='padding: 6px 0; text-align: right; font-weight: bold;'>" + safeText(nombreProducto) + "</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b;'>Importe:</td><td style='padding: 6px 0; text-align: right; font-weight: bold; font-size: 15px; color: #0f172a;'>$" + safeText(monto) + " MXN</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b;'>Cuenta origen:</td><td style='padding: 6px 0; text-align: right; font-family: monospace;'>" + safeText(numeroCuenta) + "</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b;'>Teléfono / Referencia:</td><td style='padding: 6px 0; text-align: right; font-family: monospace;'>" + safeText(referencia) + "</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b;'>No. Autorización:</td><td style='padding: 6px 0; text-align: right; font-family: monospace;'>" + safeText(numAutorizacion) + "</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b;'>Folio / ID Tx:</td><td style='padding: 6px 0; text-align: right; font-family: monospace;'>" + safeText(folioTx) + "</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b;'>Saldo resultante:</td><td style='padding: 6px 0; text-align: right; font-weight: bold;'>$" + safeText(saldoNuevo) + " MXN</td></tr>"
+                + "</table>"
+                + "</div>"
+                + "<p style='color: #475569; font-size: 12px; background-color: #f1f5f9; padding: 10px 12px; border-radius: 8px; margin: 0 0 16px 0;'><strong>Detalle:</strong> " + safeText(mensaje) + "</p>"
+                + "<hr style='border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;' />"
+                + "<p style='color: #94a3b8; font-size: 11px; text-align: center; margin: 0;'>Ecosistema de Comercio Digital GestoPago &copy; 2026</p>"
+                + "</div>";
+
+        return enviarViaBrevoApi(destinatario, titulo + " - GestoPago Digital", html, folioTx, "comprobante");
+    }
+
+    private String safeText(String val) {
+        return val != null && !val.trim().isEmpty() ? val.trim() : "N/A";
+    }
+
     private boolean enviarViaBrevoApi(String destinatario, String asunto, String htmlContent, String codigoOtp, String tipo) {
         try {
             HttpHeaders headers = new HttpHeaders();
