@@ -47,7 +47,7 @@ public class ClienteServiceImpl implements ClienteService {
     private final ClienteMapper clienteMapper;
 
     // Saldo inicial definido por el sistema
-    private static final BigDecimal SALDO_INICIAL = new BigDecimal("500.00");
+    private static final BigDecimal SALDO_INICIAL = BigDecimal.ZERO;
 
     /**
      * Registra un nuevo cliente con todas sus entidades asociadas en una sola transacción:
