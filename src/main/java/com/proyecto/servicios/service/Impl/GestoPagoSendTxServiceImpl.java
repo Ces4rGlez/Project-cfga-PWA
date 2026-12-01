@@ -297,20 +297,51 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
             log.warn("Saldo insuficiente en la cuenta {}. Saldo actual: {}, Monto requerido: {}",
                     cuenta.getNumeroCuenta(), cuenta.getSaldo(), montoEfectivo);
 
-            // Registrar intento fallido en evidencia
+            String upcInsuf = (request.getUpc() != null && !request.getUpc().trim().isEmpty())
+                    ? request.getUpc().trim()
+                    : "UPC" + RandomStringUtils.randomAlphanumeric(7).toUpperCase();
+            String msgInsuf = "Saldo insuficiente en la cuenta bancaria para realizar la transacción";
+            String nombreCliInsuf = ((cliente.getNombre() != null ? cliente.getNombre() : "")
+                    + (cliente.getApellidoPaterno() != null ? " " + cliente.getApellidoPaterno() : "")).trim();
+            String tipoOpInsuf = (tipoFront != null && tipoFront == 2) ? "Pago de servicio" : "Recarga telefónica";
+            String fechaInsuf = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MMM/yyyy HH:mm:ss"));
+
             registrarTransaccionLog(cuenta.getNumeroCuenta(), request.getIdProducto(), request.getIdServicio(),
                     tipoFront, idCatTipoServicio, telefono, referencia, montoEfectivo,
-                    request.getUpc() != null ? request.getUpc() : "N/A", "N/A", null,
-                    SendTxErrorCode.INSUFFICIENT_FUNDS.getCodigo(), "Saldo insuficiente en cuenta bancaria",
-                    null, null, null, null, "RECHAZADA");
+                    upcInsuf, "N/A", null,
+                    SendTxErrorCode.INSUFFICIENT_FUNDS.getCodigo(), msgInsuf,
+                    null, null, null, producto.getLegend(), "RECHAZADA");
+
+            emailService.enviarComprobanteTransaccion(
+                    usuario.getCorreoElectronico(),
+                    false,
+                    nombreCliInsuf,
+                    tipoOpInsuf,
+                    producto.getProducto(),
+                    montoEfectivo.toPlainString(),
+                    "0.00",
+                    upcInsuf,
+                    cuenta.getNumeroCuenta(),
+                    (referencia != null && !referencia.isBlank()) ? referencia : telefono,
+                    "N/A",
+                    upcInsuf,
+                    msgInsuf,
+                    producto.getLegend(),
+                    cuenta.getSaldo().toPlainString(),
+                    fechaInsuf
+            );
 
             return SendTxResultDTO.builder()
                     .exitoso(false)
                     .codigo(SendTxErrorCode.INSUFFICIENT_FUNDS.getCodigo())
-                    .mensaje("Saldo insuficiente en la cuenta bancaria para realizar la transacción")
+                    .mensaje(msgInsuf)
                     .saldoAnterior(cuenta.getSaldo())
                     .saldoNuevo(cuenta.getSaldo())
                     .montoCobrado(BigDecimal.ZERO)
+                    .upc(upcInsuf)
+                    .legend(producto.getLegend())
+                    .referencia(referencia)
+                    .telefono(telefono)
                     .build();
         }
 
