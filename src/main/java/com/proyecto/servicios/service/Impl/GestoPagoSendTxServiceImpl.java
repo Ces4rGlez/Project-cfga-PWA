@@ -441,23 +441,34 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
                         ? "Tiempo de espera agotado con el proveedor GestoPago. La transacción quedó en estado PENDIENTE_CONCILIACION para verificar su aplicación antes de cualquier reintento."
                         : "Error de comunicación con el proveedor GestoPago: " + e.getMessage();
 
+                String nombreClienteMail = ((cliente.getNombre() != null ? cliente.getNombre() : "")
+                        + (cliente.getApellidoPaterno() != null ? " " + cliente.getApellidoPaterno() : "")).trim();
+                String tipoOpMail = (tipoFront != null && tipoFront == 2) ? "Pago de servicio" : "Recarga telefónica";
+                String fechaOpMail = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MMM/yyyy HH:mm:ss"));
+
                 registrarTransaccionLog(cuenta.getNumeroCuenta(), request.getIdProducto(), request.getIdServicio(),
                         tipoFront, idCatTipoServicio, telefono, referencia, montoEfectivo,
                         upc, horaLocal, jsonPayload,
                         isTimeout ? "TIMEOUT" : "ERROR_COMM", errMsg,
-                        null, null, null, null, estatusAudit);
+                        null, null, null, producto.getLegend(), estatusAudit);
 
                 emailService.enviarComprobanteTransaccion(
                         usuario.getCorreoElectronico(),
                         false,
+                        nombreClienteMail,
+                        tipoOpMail,
                         producto.getProducto(),
                         montoEfectivo.toPlainString(),
+                        "0.00",
+                        upc,
                         cuenta.getNumeroCuenta(),
                         (referencia != null && !referencia.isBlank()) ? referencia : telefono,
                         "N/A",
                         upc,
                         errMsg,
-                        cuenta.getSaldo().toPlainString()
+                        producto.getLegend(),
+                        cuenta.getSaldo().toPlainString(),
+                        fechaOpMail
                 );
 
                 return SendTxResultDTO.builder()
@@ -468,6 +479,9 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
                         .saldoNuevo(cuenta.getSaldo())
                         .montoCobrado(BigDecimal.ZERO)
                         .upc(upc)
+                        .legend(producto.getLegend())
+                        .referencia(referencia)
+                        .telefono(telefono)
                         .build();
             }
         }
@@ -481,8 +495,14 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
         String numAutorizacion = response != null ? response.getNumAutorizacion() : null;
         String idTx = response != null ? response.getIdTx() : null;
         String pin = response != null ? response.getPin() : null;
-        String legend = response != null ? response.getLegend() : null;
+        String legendResp = response != null ? response.getLegend() : null;
+        String legend = (legendResp != null && !legendResp.isBlank()) ? legendResp : producto.getLegend();
         Double comision = response != null ? response.getComision() : null;
+        String comisionStr = comision != null ? String.format("%.2f", comision) : "0.00";
+        String nombreClienteMail = ((cliente.getNombre() != null ? cliente.getNombre() : "")
+                + (cliente.getApellidoPaterno() != null ? " " + cliente.getApellidoPaterno() : "")).trim();
+        String tipoOpMail = (tipoFront != null && tipoFront == 2) ? "Pago de servicio" : "Recarga telefónica";
+        String fechaOpMail = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MMM/yyyy HH:mm:ss"));
 
         BigDecimal saldoAnterior = cuenta.getSaldo();
         BigDecimal saldoNuevo = saldoAnterior;
@@ -509,14 +529,20 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
             emailService.enviarComprobanteTransaccion(
                     usuario.getCorreoElectronico(),
                     true,
+                    nombreClienteMail,
+                    tipoOpMail,
                     producto.getProducto(),
                     montoEfectivo.toPlainString(),
+                    comisionStr,
+                    upc,
                     cuenta.getNumeroCuenta(),
                     (referencia != null && !referencia.isBlank()) ? referencia : telefono,
                     numAutorizacion,
                     idTx != null ? idTx : upc,
                     textoRespuesta,
-                    saldoNuevo.toPlainString()
+                    legend,
+                    saldoNuevo.toPlainString(),
+                    fechaOpMail
             );
 
             return SendTxResultDTO.builder()
@@ -568,14 +594,20 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
             emailService.enviarComprobanteTransaccion(
                     usuario.getCorreoElectronico(),
                     false,
+                    nombreClienteMail,
+                    tipoOpMail,
                     producto.getProducto(),
                     montoEfectivo.toPlainString(),
+                    comisionStr,
+                    upc,
                     cuenta.getNumeroCuenta(),
                     (referencia != null && !referencia.isBlank()) ? referencia : telefono,
                     numAutorizacion,
                     idTx != null ? idTx : upc,
                     textoRespuesta,
-                    saldoAnterior.toPlainString()
+                    legend,
+                    saldoAnterior.toPlainString(),
+                    fechaOpMail
             );
 
             return SendTxResultDTO.builder()
@@ -585,9 +617,12 @@ public class GestoPagoSendTxServiceImpl implements GestoPagoSendTxService {
                     .idTx(idTx)
                     .numAutorizacion(numAutorizacion)
                     .saldoAnterior(saldoAnterior)
-                    .saldoNuevo(saldoAnterior) // No se debitó nada
+                    .saldoNuevo(saldoAnterior)
                     .montoCobrado(BigDecimal.ZERO)
+                    .comision(comision)
+                    .fecha(response != null && response.getFecha() != null ? response.getFecha() : LocalDateTime.now().toString())
                     .upc(upc)
+                    .legend(legend)
                     .referencia(referencia)
                     .telefono(telefono)
                     .build();

@@ -93,37 +93,57 @@ public class EmailServiceImpl implements EmailService {
     }
 
     @Override
-    public boolean enviarComprobanteTransaccion(String destinatario, boolean exitosa, String nombreProducto,
-                                                String monto, String numeroCuenta, String referencia,
-                                                String numAutorizacion, String folioTx, String mensaje, String saldoNuevo) {
+    public boolean enviarComprobanteTransaccion(String destinatario, boolean exitosa, String nombreCliente,
+                                                String tipoOperacion, String nombreProducto,
+                                                String monto, String comision, String upc,
+                                                String numeroCuenta, String referencia,
+                                                String numAutorizacion, String folioTx,
+                                                String mensaje, String legend, String saldoNuevo,
+                                                String fechaOperacion) {
         if (destinatario == null || destinatario.trim().isEmpty()) {
             return false;
         }
-        String estadoTexto = exitosa ? "EXITOSA" : "FALLIDA / RECHAZADA";
+        String estadoTexto = exitosa ? "OPERACIÓN EXITOSA" : "OPERACIÓN RECHAZADA";
         String colorEstado = exitosa ? "#16a34a" : "#dc2626";
         String bgEstado = exitosa ? "#dcfce7" : "#fee2e2";
         String titulo = exitosa ? "Comprobante de Operación Exitosa" : "Aviso de Operación No Procesada";
+        String cuentaEnmascarada = (numeroCuenta != null && numeroCuenta.length() >= 4)
+                ? "****" + numeroCuenta.substring(numeroCuenta.length() - 4)
+                : safeText(numeroCuenta);
+        String comisionTexto = (comision != null && !comision.isBlank()) ? "$" + comision.trim() + " MXN" : "$0.00 MXN";
+        String saludo = (nombreCliente != null && !nombreCliente.isBlank()) ? "Hola " + nombreCliente.trim() + "," : "Estimado cliente,";
+        String legendHtml = (legend != null && !legend.isBlank())
+                ? "<p style='color: #334155; font-size: 12px; background-color: #e0f2fe; border-left: 3px solid #0284c7; padding: 10px 12px; border-radius: 6px; margin: 0 0 12px 0;'><strong>Información del proveedor:</strong> " + legend.trim() + "</p>"
+                : "";
 
         String html = "<div style='font-family: Arial, sans-serif; max-width: 520px; margin: auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;'>"
-                + "<div style='text-align: center; margin-bottom: 18px;'>"
+                + "<div style='text-align: center; margin-bottom: 16px;'>"
                 + "<h2 style='color: #0284c7; margin: 0; font-size: 22px;'>GestoPago Digital</h2>"
-                + "<p style='color: #64748b; font-size: 12px; margin: 4px 0 10px 0;'>Comprobante Electrónico de Transacción</p>"
-                + "<span style='font-size: 11px; font-weight: bold; color: " + colorEstado + "; background-color: " + bgEstado + "; padding: 4px 10px; border-radius: 12px; text-transform: uppercase;'>" + estadoTexto + "</span>"
+                + "<p style='color: #64748b; font-size: 12px; margin: 4px 0 12px 0;'>Comprobante electrónico de operación</p>"
+                + "</div>"
+                + "<p style='color: #0f172a; font-size: 14px; font-weight: bold; margin: 0 0 10px 0;'>" + saludo + "</p>"
+                + "<div style='margin-bottom: 16px;'>"
+                + "<span style='font-size: 11px; font-weight: bold; color: " + colorEstado + "; background-color: " + bgEstado + "; border: 1px solid " + colorEstado + "; padding: 4px 12px; border-radius: 14px; text-transform: uppercase;'>" + estadoTexto + "</span>"
                 + "</div>"
                 + "<div style='background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin-bottom: 16px;'>"
                 + "<table style='width: 100%; border-collapse: collapse; font-size: 13px; color: #334155;'>"
-                + "<tr><td style='padding: 6px 0; color: #64748b;'>Producto / Servicio:</td><td style='padding: 6px 0; text-align: right; font-weight: bold;'>" + safeText(nombreProducto) + "</td></tr>"
-                + "<tr><td style='padding: 6px 0; color: #64748b;'>Importe:</td><td style='padding: 6px 0; text-align: right; font-weight: bold; font-size: 15px; color: #0f172a;'>$" + safeText(monto) + " MXN</td></tr>"
-                + "<tr><td style='padding: 6px 0; color: #64748b;'>Cuenta origen:</td><td style='padding: 6px 0; text-align: right; font-family: monospace;'>" + safeText(numeroCuenta) + "</td></tr>"
-                + "<tr><td style='padding: 6px 0; color: #64748b;'>Teléfono / Referencia:</td><td style='padding: 6px 0; text-align: right; font-family: monospace;'>" + safeText(referencia) + "</td></tr>"
-                + "<tr><td style='padding: 6px 0; color: #64748b;'>No. Autorización:</td><td style='padding: 6px 0; text-align: right; font-family: monospace;'>" + safeText(numAutorizacion) + "</td></tr>"
-                + "<tr><td style='padding: 6px 0; color: #64748b;'>Folio / ID Tx:</td><td style='padding: 6px 0; text-align: right; font-family: monospace;'>" + safeText(folioTx) + "</td></tr>"
-                + "<tr><td style='padding: 6px 0; color: #64748b;'>Saldo resultante:</td><td style='padding: 6px 0; text-align: right; font-weight: bold;'>$" + safeText(saldoNuevo) + " MXN</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b; border-bottom: 1px solid #e2e8f0;'>Tipo de operación:</td><td style='padding: 6px 0; text-align: right; font-weight: bold; border-bottom: 1px solid #e2e8f0;'>" + safeText(tipoOperacion) + "</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b; border-bottom: 1px solid #e2e8f0;'>Producto / Servicio:</td><td style='padding: 6px 0; text-align: right; font-weight: bold; border-bottom: 1px solid #e2e8f0;'>" + safeText(nombreProducto) + "</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b; border-bottom: 1px solid #e2e8f0;'>Importe:</td><td style='padding: 6px 0; text-align: right; font-weight: bold; font-size: 15px; color: #0f172a; border-bottom: 1px solid #e2e8f0;'>$" + safeText(monto) + " MXN</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b; border-bottom: 1px solid #e2e8f0;'>Comisión:</td><td style='padding: 6px 0; text-align: right; border-bottom: 1px solid #e2e8f0;'>" + comisionTexto + "</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b; border-bottom: 1px solid #e2e8f0;'>Folio UPC:</td><td style='padding: 6px 0; text-align: right; font-family: monospace; border-bottom: 1px solid #e2e8f0;'>" + safeText(upc) + "</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b; border-bottom: 1px solid #e2e8f0;'>ID de transacción:</td><td style='padding: 6px 0; text-align: right; font-family: monospace; border-bottom: 1px solid #e2e8f0;'>" + safeText(folioTx) + "</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b; border-bottom: 1px solid #e2e8f0;'>Autorización:</td><td style='padding: 6px 0; text-align: right; font-family: monospace; border-bottom: 1px solid #e2e8f0;'>" + safeText(numAutorizacion) + "</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b; border-bottom: 1px solid #e2e8f0;'>Teléfono / Referencia:</td><td style='padding: 6px 0; text-align: right; font-family: monospace; border-bottom: 1px solid #e2e8f0;'>" + safeText(referencia) + "</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b; border-bottom: 1px solid #e2e8f0;'>Cuenta de cargo:</td><td style='padding: 6px 0; text-align: right; font-family: monospace; border-bottom: 1px solid #e2e8f0;'>" + cuentaEnmascarada + "</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b; border-bottom: 1px solid #e2e8f0;'>Saldo disponible:</td><td style='padding: 6px 0; text-align: right; font-weight: bold; border-bottom: 1px solid #e2e8f0;'>$" + safeText(saldoNuevo) + " MXN</td></tr>"
+                + "<tr><td style='padding: 6px 0; color: #64748b;'>Fecha de operación:</td><td style='padding: 6px 0; text-align: right;'>" + safeText(fechaOperacion) + "</td></tr>"
                 + "</table>"
                 + "</div>"
+                + legendHtml
                 + "<p style='color: #475569; font-size: 12px; background-color: #f1f5f9; padding: 10px 12px; border-radius: 8px; margin: 0 0 16px 0;'><strong>Detalle:</strong> " + safeText(mensaje) + "</p>"
                 + "<hr style='border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;' />"
-                + "<p style='color: #94a3b8; font-size: 11px; text-align: center; margin: 0;'>Ecosistema de Comercio Digital GestoPago &copy; 2026</p>"
+                + "<p style='color: #94a3b8; font-size: 11px; text-align: center; margin: 0;'>Conserva este comprobante para cualquier aclaración sobre tu operación.<br/>Ecosistema de Comercio Digital GestoPago &copy; 2026</p>"
                 + "</div>";
 
         return enviarViaBrevoApi(destinatario, titulo + " - GestoPago Digital", html, folioTx, "comprobante");
